@@ -18,7 +18,7 @@
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input::InputSystems;
 use bevy::prelude::*;
-use bevy_fairy::{apply_pending_input, handle_input, DebugCursor, PendingInput};
+use bevy_fairy::{DebugCursor, PendingInput, apply_pending_input, handle_input};
 use serde_json::Value;
 
 /// A `bevy_fairy/input` app wired the way `DebuggerPlugin` wires it: the queue, the injected cursor,
@@ -35,7 +35,10 @@ fn app() -> App {
 
 /// One call through the method's own body, as the BRP handler reaches it.
 fn call(app: &mut App, params: &Value) -> Result<Value, String> {
-    match app.world_mut().run_system_once_with(handle_input, Some(params.clone())) {
+    match app
+        .world_mut()
+        .run_system_once_with(handle_input, Some(params.clone()))
+    {
         Ok(Ok(reply)) => Ok(reply),
         Ok(Err(error)) => Err(error.message),
         Err(error) => panic!("the handler panicked on {params}: {error}"),
@@ -117,7 +120,10 @@ fn the_reply_says_queued_and_the_next_frame_delivers_the_key() {
 
     // The queue's claim, checked against the game's own input state rather than against the reply.
     let before = app.world().resource::<ButtonInput<KeyCode>>();
-    assert!(!before.pressed(KeyCode::KeyQ), "nothing has been applied yet: {reply}");
+    assert!(
+        !before.pressed(KeyCode::KeyQ),
+        "nothing has been applied yet: {reply}"
+    );
     app.update();
     let after = app.world().resource::<ButtonInput<KeyCode>>();
     assert!(
@@ -134,7 +140,10 @@ fn a_call_that_cannot_deliver_is_refused_and_leaves_input_untouched() {
     let mut app = app();
     let params = serde_json::json!({"kind": "Keyboard", "key": "NoSuchKey", "action": "Tap"});
     let message = call(&mut app, &params).expect_err("an unknown key name is refused");
-    assert!(message.contains("NoSuchKey"), "the refusal names the key: {message}");
+    assert!(
+        message.contains("NoSuchKey"),
+        "the refusal names the key: {message}"
+    );
 
     for _ in 0..2 {
         app.update();

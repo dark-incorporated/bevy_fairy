@@ -52,7 +52,10 @@ fn documented_requests() -> Vec<Value> {
             rest = &after[end + 1..];
         }
     }
-    assert!(in_section, "docs/guide/clients.md has no `Check it before blaming the agent` section");
+    assert!(
+        in_section,
+        "docs/guide/clients.md has no `Check it before blaming the agent` section"
+    );
     assert!(in_block, "that section has no ```sh block");
 
     // The block holds three checks and only the last is a stdio handshake: the `curl` line sends a
@@ -109,7 +112,9 @@ fn the_documented_handshake_is_accepted_by_the_binary() {
         }
         stdin.flush().expect("flush the documented requests");
     }
-    let out = child.wait_with_output().expect("the server exits when stdin closes");
+    let out = child
+        .wait_with_output()
+        .expect("the server exits when stdin closes");
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -126,7 +131,11 @@ fn the_documented_handshake_is_accepted_by_the_binary() {
     let lines: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
     assert_eq!(lines.len(), 1, "one JSON line on stdout, got: {stdout}");
     let reply: Value = serde_json::from_str(lines[0]).expect("the answer is JSON");
-    assert_eq!(reply["id"], serde_json::json!(1), "the answer carries the request's id: {reply}");
+    assert_eq!(
+        reply["id"],
+        serde_json::json!(1),
+        "the answer carries the request's id: {reply}"
+    );
     assert!(
         reply["result"]["protocolVersion"].is_string(),
         "the answer is an initialize result: {reply}"
@@ -154,7 +163,9 @@ fn the_issues_initialize_is_refused_because_it_is_not_a_complete_mcp_request() {
         writeln!(stdin, "{reported}").expect("write the reported request");
         stdin.flush().expect("flush it");
     }
-    let out = child.wait_with_output().expect("the server exits when stdin closes");
+    let out = child
+        .wait_with_output()
+        .expect("the server exits when stdin closes");
 
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

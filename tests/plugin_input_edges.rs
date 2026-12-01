@@ -22,8 +22,8 @@
 //! 3. **Typing.** A whole string is one frame's worth of messages, every character releases, and text
 //!    waits a frame behind the keystroke that opened the field it is going into.
 
-use bevy::input::InputSystems;
 use bevy::ecs::system::RunSystemOnce;
+use bevy::input::InputSystems;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::prelude::*;
 use bevy_fairy::{DebugCursor, InputAction, PendingInput, apply_pending_input, typed};
