@@ -58,17 +58,30 @@ fn documented_requests() -> Vec<Value> {
     );
     assert!(in_block, "that section has no ```sh block");
 
-    // The block holds three checks and only the last is a stdio handshake: the `curl` line sends a
-    // BRP call to the *game*, not to this binary, and sending it here first would be a request
-    // before `initialize`, which is a different (and correct) refusal. Keep the MCP lifecycle
-    // methods, in the order the page prints them.
-    requests.retain(|request| {
-        matches!(
-            request.get("method").and_then(Value::as_str),
-            Some("initialize") | Some("notifications/initialized")
-        )
-    });
-    requests
+    // The block holds three checks and only two of them are a stdio handshake: the `curl` line sends
+    // a BRP call to the *game*, not to this binary. Anything else the page grows is **not** silently
+    // dropped — a method this test does not know about is a change the page made and this test has
+    // not been taught, so it is named and refused here rather than ignored.
+    const STDIO_METHODS: &[&str] = &["initialize", "notifications/initialized"];
+    const BRP_ONLY_METHODS: &[&str] = &["bevy_fairy/status"];
+    let mut handshake = Vec::new();
+    for request in requests {
+        match request.get("method").and_then(Value::as_str) {
+            Some(method) if STDIO_METHODS.contains(&method) => handshake.push(request),
+            Some(method) if BRP_ONLY_METHODS.contains(&method) => {
+                // Sent to the game over HTTP by its own line, never to this binary's stdin.
+            }
+            Some(method) => panic!(
+                "docs/guide/clients.md's check sends `{method}`, which this test does not know: a \
+                 method sent to the game and one sent to the server are different checks, and this \
+                 test only replays the server's handshake. Teach it which one `{method}` is."
+            ),
+            None => {
+                panic!("docs/guide/clients.md's block prints a request with no method: {request}")
+            }
+        }
+    }
+    handshake
 }
 
 /// **The page's handshake, run exactly as printed**: one JSON answer on stdout, exit 0, no stderr.

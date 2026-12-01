@@ -77,7 +77,26 @@ fn guide_calls() -> Vec<Value> {
 #[test]
 fn every_call_the_guide_prints_is_accepted_and_says_what_it_queued() {
     let calls = guide_calls();
-    assert!(calls.len() >= 5, "the guide prints its examples: {calls:?}");
+    // **The page's set of calls, not a count.** A count would pass while a rewritten page dropped
+    // one kind entirely and added another: the assertion's job is that the documented method is
+    // covered, and the kinds are what say so. `Cursor` appears twice (a position and a `clear`), so
+    // the set is of kinds, and the length check only keeps a truncated block from passing as a
+    // smaller set.
+    let kinds: Vec<&str> = calls
+        .iter()
+        .filter_map(|call| call.get("kind").and_then(Value::as_str))
+        .collect();
+    for kind in ["Keyboard", "Mouse", "Cursor"] {
+        assert!(
+            kinds.contains(&kind),
+            "the guide prints a `{kind}` call, and this test runs it: {calls:?}"
+        );
+    }
+    assert_eq!(
+        kinds.len(),
+        calls.len(),
+        "every documented call names a kind: {calls:?}"
+    );
     let mut app = app();
     for params in calls {
         let reply = call(&mut app, &params).unwrap_or_else(|message| {
@@ -95,11 +114,13 @@ fn every_call_the_guide_prints_is_accepted_and_says_what_it_queued() {
     }
 }
 
-/// **The reply says queued, and the next frame delivers.** It names the queue and the `PreUpdate`
-/// that drains it, and claims no delivery — then the key is `just_pressed` on the frame after, which
-/// is the measurement the claim was about.
+/// **The reply says queued, and the frame that can apply it delivers.** It names the queue and the
+/// `PreUpdate` that drains it, promises no delivery and — the manager's finding — promises no
+/// particular *frame*, because `apply_pending_input` defers a second command for a key and
+/// everything behind it. Then the key is `just_pressed` on the frame after, which is the measurement
+/// the claim was about.
 #[test]
-fn the_reply_says_queued_and_the_next_frame_delivers_the_key() {
+fn the_reply_says_queued_and_the_frame_that_can_apply_it_delivers_the_key() {
     let mut app = app();
     let params = serde_json::json!({"kind": "Keyboard", "key": "KeyQ", "action": "Tap"});
     let reply = call(&mut app, &params).expect("a documented form");
@@ -107,7 +128,13 @@ fn the_reply_says_queued_and_the_next_frame_delivers_the_key() {
     let message = reply["message"].as_str().unwrap_or_default().to_lowercase();
     assert!(
         message.contains("queued") && message.contains("preupdate"),
-        "the reply says the input is queued for the next PreUpdate: {reply}"
+        "the reply says the input is queued for a PreUpdate: {reply}"
+    );
+    assert!(
+        message.contains("next frame that can apply"),
+        "the reply promises the next frame that CAN apply the command, not simply the next frame: a \
+         second command for a key is deferred, everything behind a deferral waits with it, and a \
+         burst of calls arrives in one handler run (bevy_fairy#16 review). Reply: {reply}"
     );
     for claim in ["injected", "delivered", "was sent", "has reached"] {
         assert!(
@@ -153,4 +180,73 @@ fn a_call_that_cannot_deliver_is_refused_and_leaves_input_untouched() {
         keys.get_pressed().next().is_none() && keys.get_just_pressed().next().is_none(),
         "a refused call queues nothing and presses nothing"
     );
+}
+
+/// **"The next frame that can apply it" is the measured truth, not a hedge.** A burst of calls lands
+/// in the queue together (BRP drains a request burst into one handler run), and
+/// `apply_pending_input` applies only the first command for a key per frame — so the reply's second
+/// call is *not* applied on the frame the first was. If the reply said "the next frame", these two
+/// taps of one key would be the calls it lied about.
+///
+/// Ground truth is the game's own `ButtonInput`: two press edges, on two consecutive frames, and one
+/// press seen per frame — never both at once, which is the state a caller reading a single "next
+/// frame" promise would expect to see.
+#[test]
+fn a_burst_of_calls_is_applied_over_the_frames_that_can_take_them() {
+    let mut app = app();
+    let tap = serde_json::json!({"kind": "Keyboard", "key": "KeyQ", "action": "Tap"});
+    for params in [tap.clone(), tap] {
+        let reply = call(&mut app, &params).expect("a documented form");
+        assert_eq!(
+            reply["queued"].as_u64(),
+            Some(1),
+            "each call queues one: {reply}"
+        );
+    }
+
+    // Frame 1: the first Tap is pressed; the second is still in the queue (`apply_pending_input`
+    // defers it behind the first command for KeyQ).
+    app.update();
+    let first = app
+        .world()
+        .resource::<ButtonInput<KeyCode>>()
+        .get_just_pressed()
+        .copied()
+        .collect::<Vec<_>>();
+    assert_eq!(
+        first,
+        vec![KeyCode::KeyQ],
+        "one press edge on the frame after the burst, not two — the reply promises only the frame \
+         that can apply each command"
+    );
+
+    // Frame 2: the first Tap releases *and* the deferred second Tap presses. That one frame is what
+    // a "the next frame" promise cannot describe, and why the reply names the frame that can take
+    // each command.
+    app.update();
+    let keys = app.world().resource::<ButtonInput<KeyCode>>();
+    assert!(
+        keys.just_released(KeyCode::KeyQ),
+        "the first Tap releases on the frame after its press"
+    );
+    assert!(
+        keys.just_pressed(KeyCode::KeyQ),
+        "the second Tap applies one frame later than the first, so the frame after the burst carries \
+         the second press while it still carries the first release"
+    );
+
+    // The rest of the burst arrives over the frames that follow; counting edges to the end proves
+    // nothing was dropped, which is the other half of "applied in order".
+    let mut presses = 2;
+    for _ in 0..4 {
+        app.update();
+        if app
+            .world()
+            .resource::<ButtonInput<KeyCode>>()
+            .just_pressed(KeyCode::KeyQ)
+        {
+            presses += 1;
+        }
+    }
+    assert_eq!(presses, 2, "both taps reach ButtonInput, exactly once each");
 }

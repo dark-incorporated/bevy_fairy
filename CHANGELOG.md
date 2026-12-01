@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Needs **0.14.0**: `bevy_fairy/input`'s reply gained a `queued` field and new `message` wording, which
+is additive to a JSON reply and so a minor bump, not a patch. Nothing else here changes a type a
+dependent compiles against — the guide, the changelog and the tests are not in the crate.
+
 ### Added
 
 - **`GuidePlugin`: the guide without the transport, and the only thing that schedules `evaluate_checkpoint`.** It inits `Guide` and `Checkpoints` and runs the step's checkpoint once a frame in `Last`. `DebuggerPlugin` adds it when the host has not (`is_plugin_added`) and no longer schedules the system itself, so whoever brings the guide, it is evaluated once a frame. Before this, a host that used the guide without `DebuggerPlugin` got a guide whose steps never advanced: 0.12.0 moved evaluation out of `watch_guide` (B-127) into a system only `DebuggerPlugin` scheduled, and `bevy_dark_factory`'s headless first-map tour, which has no transport, sat on step one (bevy_dark_factory#663). `tests/plugin_guide_steps.rs` holds both halves: `GuidePlugin` alone advances a step, and the checkpoint is asked once a frame whether or not the host added `GuidePlugin` before `DebuggerPlugin`.
@@ -10,7 +14,7 @@
 
 ### Changed
 
-- **`bevy_fairy/input`'s reply says what it queued, and never that anything was delivered.** It carries `queued` (the number of injections the call put in the queue — one per character for `text`) and a `message` naming the next `PreUpdate`, the ordering and the one-command-per-key-per-frame rule. At reply time no frame has run, so a delivery claim was indistinguishable from a broken injection; ten `success: true` replies and a host that never moved sent a review's driver to blame the host (`dark-incorporated/bevy_fairy#16`). A call that cannot deliver — an unknown key name, a keyboard call with neither `key` nor `text` — is still refused, and `tests/plugin_input_reply.rs` shows it queues nothing and presses nothing.
+- **`bevy_fairy/input`'s reply says what it queued, and never that anything was delivered.** It carries `queued` (the number of injections the call put in the queue — one per character for `text`) and a `message` naming `PreUpdate`, the ordering, and the one-command-per-key-per-frame rule. The frame it names is **the next one that can apply each command**, not the one after the call: a second command for a key is deferred, everything queued behind a deferral waits with it, and BRP drains a burst of requests into one handler run, so a reply that promised the very next frame would be wrong exactly when a caller bursts. At reply time no frame has run, so a delivery claim was indistinguishable from a broken injection; ten `success: true` replies and a host that never moved sent a review's driver to blame the host (`dark-incorporated/bevy_fairy#16`). A call that cannot deliver — an unknown key name, a keyboard call with neither `key` nor `text` — is still refused, and `tests/plugin_input_reply.rs` shows it queues nothing and presses nothing.
 
 ### Fixed
 

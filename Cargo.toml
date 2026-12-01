@@ -342,10 +342,13 @@ required-features = ["plugin-screenshot"]
 name = "fixture_ground_truth"
 required-features = ["server", "plugin"]
 
-# Spawns the real binary over stdio, so it needs the server half (which builds the binary).
+# Spawns the real `bevy-fairy` binary. No `required-features`, for the same reason `cli_args` (which
+# spawns it too) declares none: Cargo builds the binary a test names through `CARGO_BIN_EXE_*` even
+# when the bin's own `required-features` are off, so the test runs under
+# `--no-default-features --features plugin` as well — and declaring `server` here would turn that
+# run into `error: target cli_handshake requires the features: server` instead.
 [[test]]
 name = "cli_handshake"
-required-features = ["server"]
 
 # Debuginfo off in dev builds (rust-speed-audit 2026-11-28, measured on bevy_carnage: cold build 100 -> 77 s, target dir 3.7 -> 1.5 GB; CI already builds this way through CARGO_PROFILE_DEV_DEBUG=0).
 [profile.dev]
