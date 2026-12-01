@@ -277,6 +277,10 @@ name = "plugin_input_params"
 required-features = ["plugin"]
 
 [[test]]
+name = "plugin_input_reply"
+required-features = ["plugin"]
+
+[[test]]
 name = "plugin_ui_text"
 required-features = ["plugin-ui-text"]
 
@@ -324,3 +328,8 @@ required-features = ["plugin-screenshot"]
 [[test]]
 name = "fixture_ground_truth"
 required-features = ["server", "plugin"]
+
+# Spawns the real binary over stdio, so it needs the server half (which builds the binary).
+[[test]]
+name = "cli_handshake"
+required-features = ["server"]

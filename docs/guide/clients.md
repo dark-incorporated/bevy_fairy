@@ -53,11 +53,21 @@ A game whose HTTP transport runs on another port needs `BEVY_BRP_PORT` set to ma
 ```sh
 bevy-fairy --version
 curl -s localhost:15702 -d '{"jsonrpc":"2.0","id":1,"method":"bevy_fairy/status"}'
-printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{}}}' | bevy-fairy --stdio
+{ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}'
+  printf '%s\n' '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+} | bevy-fairy --stdio
 ```
 
-The last one should answer one JSON line and nothing else. If it prints log lines instead, the
-binary is not the one this crate builds: check `which bevy-fairy`.
+The last one should answer one JSON line, exit 0, and print nothing on stderr. If it prints log
+lines instead, the binary is not the one this crate builds: check `which bevy-fairy`.
+
+**Both `initialize` lines are needed, and `protocolVersion` and `clientInfo` are not optional.** A
+hand-written `initialize` that omits either is not a valid MCP request, and `rmcp` says so in the
+terms of its own untagged enum — `Error reading from stream: serde error data did not match any
+variant of untagged enum JsonRpcMessage` — which reads like a broken server rather than a malformed
+one ([bevy_fairy#1](https://github.com/dark-incorporated/bevy_fairy/issues/1)). The `initialized`
+notification is the client's half of the handshake: without it the server waits for it, sees stdin
+close, and exits 1 with `connection closed: initialize notification`.
 
 ## If it doesn't work
 
