@@ -2,11 +2,23 @@
 
 ## Unreleased
 
+Needs **0.14.0**: `bevy_fairy/input`'s reply gained a `queued` field and new `message` wording, which
+is additive to a JSON reply and so a minor bump, not a patch. Nothing else here changes a type a
+dependent compiles against — the guide, the changelog and the tests are not in the crate.
+
 ### Added
 
 - **`GuidePlugin`: the guide without the transport, and the only thing that schedules `evaluate_checkpoint`.** It inits `Guide` and `Checkpoints` and runs the step's checkpoint once a frame in `Last`. `DebuggerPlugin` adds it when the host has not (`is_plugin_added`) and no longer schedules the system itself, so whoever brings the guide, it is evaluated once a frame. Before this, a host that used the guide without `DebuggerPlugin` got a guide whose steps never advanced: 0.12.0 moved evaluation out of `watch_guide` (B-127) into a system only `DebuggerPlugin` scheduled, and `bevy_dark_factory`'s headless first-map tour, which has no transport, sat on step one (bevy_dark_factory#663). `tests/plugin_guide_steps.rs` holds both halves: `GuidePlugin` alone advances a step, and the checkpoint is asked once a frame whether or not the host added `GuidePlugin` before `DebuggerPlugin`.
 - **`bevy_fairy/input` is tested over a real socket** (`tests/plugin_input_over_http.rs`, issue #16). Each test starts a game with `RemoteHttpPlugin` on a free port, sends JSON-RPC over HTTP the way an agent's client does, and reads what an `Update` system saw in `ButtonInput<KeyCode>` on every frame. The other input tests queue `PendingInput` or run the handler in-process, so none of them crossed the transport. Held: a `Tap` is `just_pressed` on exactly one frame, `pressed` on that frame only and released on the next; `Ctrl+7` tapped under a held `ControlLeft` fires once, as it does sent key by key; the call #16 measured, `{"key":"Digit7","modifiers":["ControlLeft"],"action":"Tap"}`, is refused naming `modifiers` and moves no key. At `06c9c18` (v0.3.1) that call was answered `success: true` and tapped a bare `7`, because unknown fields were dropped until B-121 (0.12.0).
 - **`docs/guide/input.md` says how to send a chord**: `Press` the modifier, tap the key, `Release` the modifier. The page's key calls, the chord's included, are read out of the page by the test above and sent as written, so the documented form is the tested form.
+
+### Changed
+
+- **`bevy_fairy/input`'s reply says what it queued, and never that anything was delivered.** It carries `queued` (the number of injections the call put in the queue — one per character for `text`) and a `message` naming `PreUpdate`, the ordering, and the one-command-per-key-per-frame rule. The frame it names is **the next one that can apply each command**, not the one after the call: a second command for a key is deferred, everything queued behind a deferral waits with it, and BRP drains a burst of requests into one handler run, so a reply that promised the very next frame would be wrong exactly when a caller bursts. At reply time no frame has run, so a delivery claim was indistinguishable from a broken injection; ten `success: true` replies and a host that never moved sent a review's driver to blame the host (`dark-incorporated/bevy_fairy#16`). A call that cannot deliver — an unknown key name, a keyboard call with neither `key` nor `text` — is still refused, and `tests/plugin_input_reply.rs` shows it queues nothing and presses nothing.
+
+### Fixed
+
+- **`docs/guide/clients.md`'s handshake check was itself an invalid MCP request, so following it reproduced the error the page exists to rule out.** The block printed `protocolVersion` but not `clientInfo`, and never sent the `initialized` notification, so `rmcp` refused the line with `data did not match any variant of untagged enum JsonRpcMessage` and the server exited 1 — the exact symptom of `dark-incorporated/bevy_fairy#1`. The block is a complete handshake now, and `tests/cli_handshake.rs` reads those requests out of the page and pipes them to the real binary: it asserts one JSON line on stdout, exit 0 and empty stderr, so the page's own claim is checked rather than asserted in prose. A second test pins the issue's call as refused and says why.
 
 ## 0.13.0 - 2026-11-06
 

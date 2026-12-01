@@ -15,6 +15,14 @@ text fields and `ButtonInput` all see it like a real key. `tests/plugin_input_ov
 this page's key calls over HTTP to a running game, as written here, and checks what an `Update`
 system sees.
 
+Every accepted call answers `success: true`, a `queued` count and a `message`: the input is applied
+in order in `PreUpdate` on the next frame that can apply each command — at most one command per key
+per frame, and everything behind a deferred command waits with it — and a `Tap` is pressed on the
+frame it is applied and released on the frame after. "The next frame" is not promised, because a
+burst of calls lands in one handler run and only the first command for a key applies on the frame it
+arrives. Nothing is claimed to have been delivered at the moment of the reply, because nothing has
+been.
+
 A field the chosen `kind` does not read is refused by name, never ignored: there is no `modifiers`, a
 `Mouse` call takes no `x`/`y` (aim with a `Cursor` call first), and a `Scroll` needs `x` and/or `y`.
 

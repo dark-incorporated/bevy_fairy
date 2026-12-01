@@ -125,6 +125,18 @@ Two consequences worth knowing before you touch this:
 
 **A field the call's `kind` does not read is refused by name, never ignored** (`fields_read_by` in `input.rs`; `tests/plugin_input_params.rs`). The method used to answer `success: true` to `modifiers: ["ControlLeft"]` (a plain S was tapped) and to a `Mouse` call with `x`/`y` (the click landed where the cursor already was). `Cursor` still ignores `action` by design; `Scroll` needs `x` and/or `y`.
 
+**A chord is three calls; there is no `modifiers` field.** The modifier is its own `Press`/`Release` pair around the key it modifies (`docs/guide/input.md`, **Chords**):
+
+```jsonc
+{"kind": "Keyboard", "key": "ControlLeft", "action": "Press"}
+{"kind": "Keyboard", "key": "Digit7", "action": "Tap"}
+{"kind": "Keyboard", "key": "ControlLeft", "action": "Release"}
+```
+
+That is what `dark-incorporated/bevy_fairy#16` was finally about: the reporter's failing table came from a `modifiers` field the method never had, and ten `success: true` replies with a host that never moved read as the host ignoring the chord. The block above is not a copy of the guide — `tests/plugin_input_over_http.rs` reads the `jsonc` block out of `docs/guide/input.md`, sends it over a real socket and reads what an `Update` system saw, and `tests/plugin_input_reply.rs` reads the page's first block and checks the `queued` count against what each call asks for, so the published form is the tested form and rewriting the guide rewrites the tests' input.
+
+**The reply says what it queued, and never that anything was delivered.** `queued` is the number of injections the call put in the queue (one per character for `text`), and the `message` names `PreUpdate`, the ordering and the one-command-per-key-per-frame rule. It says **"the next frame that can apply each one"**, not "the next frame": `apply_pending_input` defers a second command for a key and everything behind a deferral, and BRP drains a burst of requests into one handler run, so only the first command for a key applies on the frame it arrives. At reply time no frame has run, and what the reply must never say is that the game saw the key. A call that cannot deliver is refused (an unknown key name; a keyboard call with neither `key` nor `text`), and `a_call_that_cannot_deliver_is_refused_and_leaves_input_untouched` shows the frames after such a call press nothing.
+
 ## The cursor is a resource, not the window's
 
 `bevy_fairy/input` accepts `kind: "Cursor"` with `x`/`y` in logical window pixels, or `clear: true`. It writes `DebugCursor`, **not** `Window::set_cursor_position`.

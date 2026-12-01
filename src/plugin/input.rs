@@ -645,6 +645,11 @@ pub fn handle_input(
     // `MouseWheel` the absence genuinely is an error.
     let addressed = window.as_ref().map_or(Entity::PLACEHOLDER, |w| **w);
 
+    // How many injections this call put in the queue. Measured rather than assumed: `text` queues
+    // one message per character, and a reply that said "one" for `"site_67"` would be a claim about
+    // the queue that the queue itself contradicts.
+    let queued_before = pending.queue.len();
+
     match cmd.kind {
         InputKind::Keyboard => {
             // **One kind, two questions, and sending both is a refusal.** `key` names a key on the
@@ -818,12 +823,27 @@ pub fn handle_input(
         }
     }
 
+    // Counted from the queue, not assumed: `text` queues one message per character.
+    let queued = pending.queue.len() - queued_before;
     let mut reply = json!({
         "success": true,
-        // Deliberately not "Input injected": it has been accepted and validated, and lands on the next
-        // `PreUpdate`. Claiming it already reached the game is what made the old schedule bug so hard
-        // to see — the reply said the key had been delivered while the game never saw it.
-        "message": "Input queued; applied on the next frame's PreUpdate",
+        // Deliberately not "Input injected": at reply time no frame has run, so nothing has reached
+        // the game. Claiming delivery here is what made the old schedule bug so hard to see — the
+        // reply said the key had been delivered while the game never saw it — and it is what sent
+        // the reporter of bevy_fairy#16 back to the host after ten `success: true` replies.
+        //
+        // **"The next frame that can apply it", not "the next frame".** `apply_pending_input` applies
+        // a queued command only once the frame before it has finished with that key: a second
+        // command for a key waits a frame, everything behind a deferral waits with it, and BRP drains
+        // a burst of requests into one handler run, so a burst arrives here together. A reply that
+        // promised the very next frame would be wrong for exactly the calls that need it most.
+        "queued": queued,
+        "message": format!(
+            "Queued {queued} input command(s); apply_pending_input applies them in order in \
+             PreUpdate on the next frame that can apply each one — at most one command per key per \
+             frame, and everything behind a deferred command waits with it. A Tap is pressed on the \
+             frame it is applied and released on the frame after"
+        ),
     });
     if !notes.is_empty() {
         reply["note"] = json!(notes.join(". "));
