@@ -1,20 +1,19 @@
-//! **The guide's own examples are the tested form, and the reply says only what has happened.**
+//! **`bevy_fairy/input`'s reply is a claim about the queue, and the queue is what makes it true.**
 //!
-//! `bevy_fairy#16` was filed because an agent followed `docs/guide/input.md` for a chord, got
-//! `success: true` ten times, and the host never moved. Two distinct faults can produce that, and
-//! this file pins both against the documented JSON rather than against a paraphrase of it:
+//! `dark-incorporated/bevy_fairy#16` was filed by a caller who followed the guide for a chord, got
+//! `success: true` ten times, and watched a host that never moved. The chord half is settled: a
+//! modifier is its own `Press`/`Release` pair, there is no `modifiers` field, and
+//! `tests/plugin_input_over_http.rs` sends the page's calls over a real socket and reads what a game
+//! saw. What that leaves is the reply itself, which is the thing the reporter was reading:
 //!
-//! 1. **The documented chord is three calls.** A modifier is its own `Press`/`Release` pair around
-//!    the key it modifies; there is no `modifiers` field, and one sent is refused by name
-//!    (`tests/plugin_input_params.rs`). The three calls are run here in the order the guide prints
-//!    them, and the frames after them are read off Bevy's own `ButtonInput`.
-//! 2. **The reply claims a queue, never a delivery.** Input is applied in `PreUpdate` on the frame
-//!    after the call, so at reply time nothing has reached the game yet. A reply that said
-//!    "injected" made a broken injection indistinguishable from a handler that ignored the key,
-//!    which is what sent the reporter to the host.
+//! - it must say the input is **queued** for the next `PreUpdate`, never that anything was
+//!   delivered — at reply time no frame has run;
+//! - its `queued` count must be the queue's own length, not an assumed one (`text` queues one
+//!   message per character);
+//! - and a call that queues nothing must be an error rather than a `success: true`.
 //!
-//! Every JSON call is read out of `docs/guide/input.md` at test time, so a guide that drifts from
-//! the method fails here instead of in an agent's transcript.
+//! The third is checked from the other side too: a refused call is followed by two frames, and no
+//! key is pressed on either.
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::input::InputSystems;
@@ -43,61 +42,39 @@ fn call(app: &mut App, params: &Value) -> Result<Value, String> {
     }
 }
 
-/// The JSON calls printed in the first `jsonc` block under the `## <heading>` of the guide.
+/// The first ```` ```jsonc ```` block of `docs/guide/input.md`, as a caller copies it: one JSON
+/// object per line, with a `//` comment after some of them.
 ///
-/// Read from the document rather than copied: the point of the test is that the *published* form
-/// works, and a copy would keep passing after the guide was rewritten.
-fn documented_calls(heading: Option<&str>) -> Vec<Value> {
+/// Read from the page rather than copied: the point is that the *published* calls are answered with
+/// a `queued` that matches what the page asks for, and a copy would keep passing after the page was
+/// rewritten.
+fn guide_calls() -> Vec<Value> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/guide/input.md");
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("reading {} failed: {e}", path.display()));
-
-    let mut lines = text.lines();
-    let mut body = Vec::new();
-    // `None` means the first block in the file, which is the one before any `##` heading.
-    if let Some(heading) = heading {
-        let marker = format!("## {heading}");
-        let found = lines.by_ref().any(|line| line.trim() == marker);
-        assert!(found, "docs/guide/input.md has no `{marker}` section");
-    }
-    let mut in_block = false;
-    for line in lines {
-        if !in_block {
-            if line.trim() == "```jsonc" {
-                in_block = true;
-            }
-            continue;
-        }
-        if line.trim() == "```" {
-            break;
-        }
-        body.push(line);
-    }
-    assert!(in_block, "docs/guide/input.md has no jsonc block for {heading:?}");
-
-    // A trailing `// ...` comment is prose about the call. There is no `//` inside any of these
-    // calls, and a call that acquired one would fail to parse below rather than be silently skipped.
-    body.iter()
-        .filter_map(|line| {
-            let call = line.split("//").next().unwrap_or_default().trim();
-            if call.is_empty() {
-                return None;
-            }
-            Some(serde_json::from_str(call).unwrap_or_else(|e| {
-                panic!("docs/guide/input.md prints a call that is not JSON: {call} ({e})")
-            }))
+    let block = text
+        .split_once("```jsonc")
+        .and_then(|(_, rest)| rest.split_once("```"))
+        .map(|(block, _)| block)
+        .expect("docs/guide/input.md has a jsonc block of calls");
+    block
+        .lines()
+        .map(|line| line.split_once("//").map_or(line, |(call, _)| call).trim())
+        .filter(|call| !call.is_empty())
+        .map(|call| {
+            serde_json::from_str(call)
+                .unwrap_or_else(|e| panic!("the guide's call `{call}` is not JSON: {e}"))
         })
         .collect()
 }
 
-/// Every form the guide prints as a call is a form the method accepts, and the reply says how many
-/// commands it queued — one per call, except `text`, which is one per character. A documented call
-/// that is refused, or answered with nothing queued, would make the guide wrong to every agent that
-/// follows it.
+/// **Every call the guide prints is accepted, and the reply's count is the queue's own.** A `text`
+/// call is one message per character, and a reply that said `1` for `"site_67"` would be a claim the
+/// queue itself contradicts — the caller would believe six characters had not been queued.
 #[test]
 fn every_call_the_guide_prints_is_accepted_and_says_what_it_queued() {
-    let calls = documented_calls(None);
-    assert!(calls.len() >= 5, "the guide prints its examples: {:?}", calls);
+    let calls = guide_calls();
+    assert!(calls.len() >= 5, "the guide prints its examples: {calls:?}");
     let mut app = app();
     for params in calls {
         let reply = call(&mut app, &params).unwrap_or_else(|message| {
@@ -115,56 +92,9 @@ fn every_call_the_guide_prints_is_accepted_and_says_what_it_queued() {
     }
 }
 
-/// **The chord the guide prints, run as printed.** Three calls, in the order the document lists
-/// them; the modifier is held on the frame the key taps and released on the frame after.
-#[test]
-fn the_guides_chord_holds_the_modifier_when_the_key_taps() {
-    let calls = documented_calls(Some("Chords"));
-    assert_eq!(
-        calls.len(),
-        3,
-        "the guide's chord is a Press, the key, and a Release: {calls:?}"
-    );
-
-    let mut app = app();
-    for params in &calls {
-        call(&mut app, params)
-            .unwrap_or_else(|message| panic!("the guide's chord call {params} was refused: {message}"));
-    }
-
-    // The frame the queue drains into: `Press control`, `Tap digit`, and the release deferred behind
-    // the digit (one command per key per frame).
-    app.update();
-    let keys = app.world().resource::<ButtonInput<KeyCode>>();
-    assert!(
-        keys.pressed(KeyCode::ControlLeft),
-        "the modifier is held on the frame the key taps (bevy_fairy#16): {calls:?}"
-    );
-    assert!(
-        keys.just_pressed(KeyCode::Digit7),
-        "the tapped key is just-pressed on that frame, which is what a `just_pressed` reader tests: \
-         {calls:?}"
-    );
-
-    app.update();
-    let keys = app.world().resource::<ButtonInput<KeyCode>>();
-    assert!(
-        keys.just_released(KeyCode::Digit7),
-        "and the tap releases on the frame after: {calls:?}"
-    );
-    assert!(
-        keys.just_released(KeyCode::ControlLeft),
-        "the modifier's own Release lands on that frame too: {calls:?}"
-    );
-    assert!(
-        !keys.pressed(KeyCode::ControlLeft) && !keys.pressed(KeyCode::Digit7),
-        "nothing is left held once the three documented calls have been applied: {calls:?}"
-    );
-}
-
-/// **The reply is a claim about the queue, and it is true.** It says the input is queued for the
-/// next `PreUpdate` and never that it was delivered — at reply time the frame has not run — and the
-/// key does arrive on that frame.
+/// **The reply says queued, and the next frame delivers.** It names the queue and the `PreUpdate`
+/// that drains it, and claims no delivery — then the key is `just_pressed` on the frame after, which
+/// is the measurement the claim was about.
 #[test]
 fn the_reply_says_queued_and_the_next_frame_delivers_the_key() {
     let mut app = app();
@@ -196,9 +126,9 @@ fn the_reply_says_queued_and_the_next_frame_delivers_the_key() {
     );
 }
 
-/// **A call that delivers nothing is an error, not `success: true`.** A key Bevy does not know is
-/// refused at the door, and the frames after it show no key pressed at all — which is the reading
-/// an agent needs to tell "the method rejected my call" from "the host ignored it".
+/// **A call that delivers nothing is an error, and the frames after it press nothing.** A key Bevy
+/// does not know is refused at the door — so an agent can tell "the method rejected my call" from
+/// "the host ignored it", which is the whole distinction the issue turned on.
 #[test]
 fn a_call_that_cannot_deliver_is_refused_and_leaves_input_untouched() {
     let mut app = app();

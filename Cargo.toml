@@ -1,6 +1,6 @@
 [package]
 name = "bevy_fairy"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2024"
 authors = ["ladvien <ladvien@example.com>"]
 description = "An agentic debugger for Bevy games: a Bevy plugin that exposes the game's state over BRP, and an MCP server that lets a coding agent read and drive it"
@@ -164,7 +164,7 @@ server = [
     "dep:tower",
     "dep:tower-http",
     "dep:axum",
-    "dep:image",
+    "crop",
 ]
 
 # The Bevy plugin, the half a game links. `bevy` is `default-features = false` and picks up
@@ -180,7 +180,11 @@ plugin = [
 # `bevy_fairy/screenshot` and `bevy_fairy/capture`: offscreen or window capture, returned over
 # BRP. This is what turns on Bevy's renderer inside the plugin, so a headless host can leave
 # it off.
-plugin-screenshot = ["plugin", "bevy/bevy_render", "bevy/png", "dep:image", "bevy/bevy_picking"]
+plugin-screenshot = ["plugin", "bevy/bevy_render", "bevy/png", "crop", "bevy/bevy_picking"]
+
+# `bevy_fairy::crop_png`: cut a rectangle out of a PNG, by the same rule `bevy_fairy/screenshot`'s
+# `rect` uses. Needs only `image`, so a tool that crops pictures takes this and neither half.
+crop = ["dep:image"]
 
 # `bevy_fairy/ui_text`: the bevy_ui text the player can read, with rects. Needs `bevy_ui` and
 # nothing else; a headless host with no UI leaves it off.
@@ -253,6 +257,10 @@ futures-util = "0.3"
 # The plugin's own tests need the plugin. `required-features` keeps them from being built when
 # the plugin is off, rather than failing to compile.
 [[test]]
+name = "crop"
+required-features = ["crop"]
+
+[[test]]
 name = "plugin_clock"
 required-features = ["plugin"]
 
@@ -274,6 +282,11 @@ required-features = ["plugin"]
 
 [[test]]
 name = "plugin_input_params"
+required-features = ["plugin"]
+
+# A running game on a socket: `RemoteHttpPlugin` and JSON-RPC over HTTP, the route a caller takes.
+[[test]]
+name = "plugin_input_over_http"
 required-features = ["plugin"]
 
 [[test]]
@@ -333,3 +346,7 @@ required-features = ["server", "plugin"]
 [[test]]
 name = "cli_handshake"
 required-features = ["server"]
+
+# Debuginfo off in dev builds (rust-speed-audit 2026-11-28, measured on bevy_carnage: cold build 100 -> 77 s, target dir 3.7 -> 1.5 GB; CI already builds this way through CARGO_PROFILE_DEV_DEBUG=0).
+[profile.dev]
+debug = 0

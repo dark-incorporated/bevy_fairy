@@ -69,7 +69,7 @@ That is the game the tour was recorded from: six crates, a score, a mover, and a
 - **Read state, and change it and undo it.** `brp` calls any BRP method the game serves; `observe` answers a short phrase query with the entities and their component values, and `diff: true` compares a read with the last one; `experiment` spawns, modifies and deletes entities and steps back through its own history — [tools](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/tools.md).
 - **Watch a value over time.** `watch` samples a method repeatedly and says which fields moved and which stopped, each sample stamped with the game frame; `burst` returns a sequence of frames as one contact sheet; `bevy_fairy/ring` records N frames inside the game and freezes on a trigger — [tools](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/tools.md).
 - **Run the game's own commands, and replay them.** `commands` lists what the game registered, with typed params and a worked example; `run` calls one; `scene save` writes the recorded run to a file that `BEVY_FAIRY_SCENE` replays at startup — [commands](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/commands.md), [scenes](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/scene.md).
-- **See the screen.** `screenshot` captures a PNG from an offscreen render target or from the window, with a crop and a zoom, and returns the frame numbers it was asked and delivered on — [capture](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/capture.md).
+- **See the screen, or one part of it.** `screenshot` captures a PNG from an offscreen render target or from the window, cut to a `rect` that is refused rather than clamped when it leaves the picture, with a zoom, and returns the frame numbers it was asked and delivered on; `bevy_fairy::crop_png` cuts the same rectangle out of PNG bytes you already have — [capture](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/capture.md).
 - **Press keys, type, click and drag.** `bevy_fairy/input` writes keyboard, text, mouse, scroll and cursor input into the messages Bevy reads, so `ButtonInput`, text fields and `bevy_ui` picking all see it — [input](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/input.md).
 - **Ask a person.** `guide` posts a script the game draws one step at a time, and the step moves on when a checkpoint your game registered passes — [guide](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/guide.md).
 - **Test a claim, or look for an anomaly.** `hypothesis` runs a claim against the running game over many iterations and puts the game back after each; `detect_anomaly` scores velocities and state inconsistencies against thresholds you set — [claims](https://github.com/bevy-coven/bevy_fairy/blob/main/docs/guide/claims.md).
@@ -84,7 +84,7 @@ It cannot see frame time, CPU or memory: BRP does not report them, and the tools
 
 | bevy_fairy | Bevy |
 |---|---|
-| `0.2.0` and later (now `0.12.0`) | 0.20 |
+| `0.2.0` and later (now `0.13.0`) | 0.20 |
 | `0.1.10` | 0.19, then 0.16 before that |
 
 ## Learn more

@@ -2,12 +2,44 @@
 
 ## Unreleased
 
-Documentation only: no crate behaviour changes, so this needs no new version until the next code
-change ships. The README, `docs/` and the media were brought to the org's
-[documentation guide](https://github.com/bevy-coven/.github/blob/main/DOCUMENTATION.md).
+### Added
+
+- **`GuidePlugin`: the guide without the transport, and the only thing that schedules `evaluate_checkpoint`.** It inits `Guide` and `Checkpoints` and runs the step's checkpoint once a frame in `Last`. `DebuggerPlugin` adds it when the host has not (`is_plugin_added`) and no longer schedules the system itself, so whoever brings the guide, it is evaluated once a frame. Before this, a host that used the guide without `DebuggerPlugin` got a guide whose steps never advanced: 0.12.0 moved evaluation out of `watch_guide` (B-127) into a system only `DebuggerPlugin` scheduled, and `bevy_dark_factory`'s headless first-map tour, which has no transport, sat on step one (bevy_dark_factory#663). `tests/plugin_guide_steps.rs` holds both halves: `GuidePlugin` alone advances a step, and the checkpoint is asked once a frame whether or not the host added `GuidePlugin` before `DebuggerPlugin`.
+- **`bevy_fairy/input` is tested over a real socket** (`tests/plugin_input_over_http.rs`, issue #16). Each test starts a game with `RemoteHttpPlugin` on a free port, sends JSON-RPC over HTTP the way an agent's client does, and reads what an `Update` system saw in `ButtonInput<KeyCode>` on every frame. The other input tests queue `PendingInput` or run the handler in-process, so none of them crossed the transport. Held: a `Tap` is `just_pressed` on exactly one frame, `pressed` on that frame only and released on the next; `Ctrl+7` tapped under a held `ControlLeft` fires once, as it does sent key by key; the call #16 measured, `{"key":"Digit7","modifiers":["ControlLeft"],"action":"Tap"}`, is refused naming `modifiers` and moves no key. At `06c9c18` (v0.3.1) that call was answered `success: true` and tapped a bare `7`, because unknown fields were dropped until B-121 (0.12.0).
+- **`docs/guide/input.md` says how to send a chord**: `Press` the modifier, tap the key, `Release` the modifier. The page's key calls, the chord's included, are read out of the page by the test above and sent as written, so the documented form is the tested form.
 
 ### Changed
 
+- **`bevy_fairy/input`'s reply says what it queued, and never that anything was delivered.** It carries `queued` (the number of injections the call put in the queue — one per character for `text`) and a `message` naming the next `PreUpdate`, the ordering and the one-command-per-key-per-frame rule. At reply time no frame has run, so a delivery claim was indistinguishable from a broken injection; ten `success: true` replies and a host that never moved sent a review's driver to blame the host (`dark-incorporated/bevy_fairy#16`). A call that cannot deliver — an unknown key name, a keyboard call with neither `key` nor `text` — is still refused, and `tests/plugin_input_reply.rs` shows it queues nothing and presses nothing.
+
+### Fixed
+
+- **`docs/guide/clients.md`'s handshake check was itself an invalid MCP request, so following it reproduced the error the page exists to rule out.** The block printed `protocolVersion` but not `clientInfo`, and never sent the `initialized` notification, so `rmcp` refused the line with `data did not match any variant of untagged enum JsonRpcMessage` and the server exited 1 — the exact symptom of `dark-incorporated/bevy_fairy#1`. The block is a complete handshake now, and `tests/cli_handshake.rs` reads those requests out of the page and pipes them to the real binary: it asserts one JSON line on stdout, exit 0 and empty stderr, so the page's own claim is checked rather than asserted in prose. A second test pins the issue's call as refused and says why.
+
+## 0.13.0 - 2026-11-06
+
+Covers everything since 0.12.0 (semver-checks: 4 major checks: `ScreenshotParams.region`,
+`ScreenshotRequest.region` and `CaptureRegion` removed, `CaptureState::Done` gained `picture`).
+Breaking: `bevy_fairy/screenshot`'s `region` and the `screenshot` tool's `region` are gone, replaced by
+`rect`, which refuses a rectangle the old one would have clamped (issue #15). The README, `docs/` and
+the media were also brought to the org's
+[documentation guide](https://github.com/bevy-coven/.github/blob/main/DOCUMENTATION.md), and the
+crate moved to edition 2024.
+
+### Added
+
+- **`bevy_fairy::crop_png(png, [x0, y0, x1, y1])`** cuts a rectangle out of PNG bytes and returns a `Crop`: the crop as an RGBA8 PNG (alpha kept as it is), its `size` and the whole `picture`'s size. The rectangle is in the picture's own pixels, `x1`/`y1` exclusive. One that is empty, reversed, has a negative origin or reaches outside the picture is refused with a sentence naming it and the picture's size, never clamped; bytes that are not a PNG are refused. `crop_view` is the bounds rule itself, for an image already decoded. Behind the new **`crop`** feature, which needs only `image`: a tool that crops pictures takes neither the plugin nor the server. `server` and `plugin-screenshot` turn it on.
+- **`bevy_fairy/capture` reports `picture: [width, height]`**, the whole captured frame's size before `rect` and `zoom`, and the `screenshot` tool's reply says `(WxH) of the PxQ picture`, so a caller working in logical pixels can check its conversion.
+
+### Breaking
+
+- **`rect` replaces `region`** on `bevy_fairy/screenshot` and on the `screenshot` tool. Migration: `{"region": {"x": X, "y": Y, "width": W, "height": H}}` becomes `{"rect": [X, Y, X + W, Y + H]}`. `region` clamped a rectangle that ran off the picture's edge, so a caller got a picture of a different place than it asked for and nothing said so; `rect` cuts through the same rule as `crop_png` and refuses it. A rectangle the capture refuses is a failed capture whose `error` is `crop_png`'s sentence.
+- **`bevy_fairy/screenshot` refuses an unknown field.** It used to ignore one, so a caller still sending `region` would have been answered the whole frame as if it were the crop. `CaptureState::Done` carries `picture`.
+- **The `screenshot` tool refuses a `rect` capture whose reply has no `picture`**: that is a game plugin older than `rect`, which ignored it and captured the whole frame. Update the game's `bevy_fairy` with the server.
+
+### Changed
+
+- **Edition 2024.** Nothing changes for a dependent; the three test call sites that set the process environment now carry an `unsafe` block with a `# Safety` note.
 - **The README is 104 lines and follows one order**: title, the Vibe Coded banner, the pitch, one badge row, a six-second hero GIF and its caption, a still PNG, the Status line, the Why line, a Quick Start whose Rust block `cargo test --doc` now compiles, Try it, seven "What you can do" bullets, Part of the Coven, the Bevy compatibility table, Learn more, and Who and licence. Everything the README used to carry beyond that moved into `docs/guide/` rather than being deleted: the install page, the client setup and its failure table, the command registration example, capture, input, the guide overlay, the BRP method table, the feature table, the environment variables and the examples.
 - **`src/lib.rs` doctests the README** (`struct ReadmeDoctests`), so a Quick Start that stops compiling fails the build. A block that needs a window or a running game is `no_run`, which still compiles it.
 - **CI runs `cargo test --doc --no-default-features --features plugin` and `cargo build --examples`**, which it did not before: `cargo nextest` does not run doctests, and an example that stops compiling was invisible until someone ran it.
@@ -21,20 +53,6 @@ change ships. The README, `docs/` and the media were brought to the org's
 
 - `docs/quick-start.md` said "Rust 1.70+" while `Cargo.toml` sets `rust-version = "1.95"`, and its example output claimed a `show me all entities` reply that the `observe` tool does not produce (it refuses a bare word and lists the query shapes it accepts).
 - `tests/docs_drift.rs` read `book/SCREENSHOT_SETUP.md` by name; it reads `docs/guide/install.md` now, which is where the `bevy = { version = ... }` line lives.
-- **`docs/guide/clients.md`'s handshake check was itself an invalid MCP request, so following it reproduced the error the page exists to rule out.** The block printed `protocolVersion` but not `clientInfo`, and never sent the `initialized` notification, so `rmcp` refused the line with `data did not match any variant of untagged enum JsonRpcMessage` and the server exited 1 — the exact symptom of `dark-incorporated/bevy_fairy#1`. The block is a complete handshake now, and `tests/cli_handshake.rs` reads those requests out of the page and pipes them to the real binary: it asserts one JSON line on stdout, exit 0 and empty stderr, so the page's own claim is checked rather than asserted in prose. A second test pins the issue's call as refused and says why.
-
-### Changed
-
-- **`bevy_fairy/input`: a chord is three calls, and the guide says so with an example that is run as a test.** A modifier is its own `Press`/`Release` pair around the key it modifies:
-
-  ```jsonc
-  {"kind": "Keyboard", "key": "ControlLeft", "action": "Press"}
-  {"kind": "Keyboard", "key": "Digit7", "action": "Tap"}
-  {"kind": "Keyboard", "key": "ControlLeft", "action": "Release"}
-  ```
-
-  There is no `modifiers` field, and one sent with a `Tap` is refused by name, because a modifier accepted and dropped reads to a caller exactly like a chord that did not register. `docs/guide/input.md` prints the three calls under **Chords**, and `tests/plugin_input_reply.rs` reads that block out of the page and runs it, so the documented form is the tested form (`dark-incorporated/bevy_fairy#16`).
-- **`bevy_fairy/input`'s reply says what it queued, and never that anything was delivered.** It carries `queued` (the number of injections the call put in the queue — one per character for `text`) and a `message` naming the next `PreUpdate`, the ordering and the one-command-per-key-per-frame rule. At reply time no frame has run, so a delivery claim was indistinguishable from a broken injection; ten `success: true` replies and a host that never moved sent a review's driver to blame the host (`dark-incorporated/bevy_fairy#16`). A call that cannot deliver — an unknown key name, a keyboard call with neither `key` nor `text` — is still refused, and `tests/plugin_input_reply.rs` shows it queues nothing and presses nothing.
 
 ## 0.12.0 - 2026-10-31
 

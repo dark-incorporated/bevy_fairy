@@ -69,37 +69,37 @@ use bevy::remote::{BrpError, RemotePlugin};
 
 mod commands;
 mod input;
+mod pointer;
 mod quit;
 mod ready;
-mod pointer;
 mod ring;
 mod scene;
 mod time;
 
 #[cfg(feature = "plugin-guide")]
 mod guide;
-#[cfg(feature = "plugin-ui-text")]
-mod ui_text;
 #[cfg(feature = "plugin-screenshot")]
 mod screenshot;
+#[cfg(feature = "plugin-ui-text")]
+mod ui_text;
 
 pub use commands::{DebugCommandInfo, DebugCommands, DebugCommandsAppExt};
 pub use input::{
-    apply_pending_input, cursor_position, logical_for, typed, DebugCursor, InputAction,
-    InputCommand, InputKind, PendingInput,
+    DebugCursor, InputAction, InputCommand, InputKind, PendingInput, apply_pending_input,
+    cursor_position, logical_for, typed,
 };
 pub use ready::DebugReady;
-pub use time::ClockRequest;
 pub use scene::{SceneLog, ScenePlayback, SceneStep};
+pub use time::ClockRequest;
 
 #[cfg(feature = "plugin-guide")]
 pub use guide::{
-    evaluate_checkpoint, handle_guide, watch_guide, Checkpoints, Guide, GuideOverlay,
-    GuideOverlayPlugin, GuideParams, GuidePlacement, Step, StepRecord, BEAT_SECONDS,
+    BEAT_SECONDS, Checkpoints, Guide, GuideOverlay, GuideOverlayPlugin, GuideParams,
+    GuidePlacement, GuidePlugin, Step, StepRecord, evaluate_checkpoint, handle_guide, watch_guide,
 };
 #[cfg(feature = "plugin-screenshot")]
 pub use screenshot::{
-    handle_screenshot, CaptureState, Captures, DebugCaptureTarget, Provenance, ScreenshotParams,
+    CaptureState, Captures, DebugCaptureTarget, Provenance, ScreenshotParams, handle_screenshot,
 };
 
 // The handlers above are public so that tests and examples can drive them directly.
@@ -184,13 +184,15 @@ impl Plugin for DebuggerPlugin {
             scene::start_playback(app, &path);
         }
 
+        // The guide's state and its one evaluator belong to `GuidePlugin`. A host that added it
+        // itself (it uses the guide where there is no transport too) keeps that copy.
         #[cfg(feature = "plugin-guide")]
-        app.add_plugins(guide::GuideOverlayPlugin)
-            .init_resource::<guide::Guide>()
-            .init_resource::<guide::Checkpoints>()
-            // After the host's frame, so a checkpoint reads the state this frame ended with, and
-            // ahead of `RemoteLast`, where the watch stream reports what this recorded.
-            .add_systems(Last, guide::evaluate_checkpoint);
+        {
+            if !app.is_plugin_added::<guide::GuidePlugin>() {
+                app.add_plugins(guide::GuidePlugin);
+            }
+            app.add_plugins(guide::GuideOverlayPlugin);
+        }
 
         // Injected keys and clicks are written as messages. `apply_pending_input` runs
         // before `InputSystems`, which folds those messages into `ButtonInput`.
