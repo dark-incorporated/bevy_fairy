@@ -13,8 +13,31 @@ The agent sends input through `brp` with the method `bevy_fairy/input`:
 Input is written into Bevy's own input messages before its input systems run, so `just_pressed`,
 text fields and `ButtonInput` all see it like a real key.
 
+Every accepted call answers `success: true` and a `message` saying what it queued: the input is
+applied in order in `PreUpdate`, from the next frame, one command per key per frame. A `Tap` is
+pressed on one frame and released on the frame after. Nothing is claimed to have been delivered at
+the moment of the reply, because nothing has been.
+
 A field the chosen `kind` does not read is refused by name, never ignored: there is no `modifiers`, a
 `Mouse` call takes no `x`/`y` (aim with a `Cursor` call first), and a `Scroll` needs `x` and/or `y`.
+
+## Chords
+
+A chord is three calls, not one: the modifier is its own `Press`/`Release` pair around the key it
+modifies. There is no `modifiers` field, and one sent with a `Tap` is refused by name, because a
+modifier accepted and dropped looks to the caller exactly like a chord that did not register.
+
+```jsonc
+// A chord: the modifier is its own Press/Release pair around the key.
+{"kind": "Keyboard", "key": "ControlLeft", "action": "Press"}
+{"kind": "Keyboard", "key": "Digit7", "action": "Tap"}
+{"kind": "Keyboard", "key": "ControlLeft", "action": "Release"}
+```
+
+The three are queued in the order sent and applied in that order, so the modifier is held on the
+frame the key is tapped and released on the frame after. A frame can carry one command per key, so a
+`Press` and a `Release` of the same modifier never land together; a burst of calls spread over frames
+is still applied in order.
 
 A Back, Forward or Other mouse press reaches `ButtonInput<MouseButton>` and the message stream only:
 `bevy_picking` skips those buttons, so no `bevy_ui` button and no pointer observer can see them, and

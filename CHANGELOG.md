@@ -21,6 +21,20 @@ change ships. The README, `docs/` and the media were brought to the org's
 
 - `docs/quick-start.md` said "Rust 1.70+" while `Cargo.toml` sets `rust-version = "1.95"`, and its example output claimed a `show me all entities` reply that the `observe` tool does not produce (it refuses a bare word and lists the query shapes it accepts).
 - `tests/docs_drift.rs` read `book/SCREENSHOT_SETUP.md` by name; it reads `docs/guide/install.md` now, which is where the `bevy = { version = ... }` line lives.
+- **`docs/guide/clients.md`'s handshake check was itself an invalid MCP request, so following it reproduced the error the page exists to rule out.** The block printed `protocolVersion` but not `clientInfo`, and never sent the `initialized` notification, so `rmcp` refused the line with `data did not match any variant of untagged enum JsonRpcMessage` and the server exited 1 — the exact symptom of `dark-incorporated/bevy_fairy#1`. The block is a complete handshake now, and `tests/cli_handshake.rs` reads those requests out of the page and pipes them to the real binary: it asserts one JSON line on stdout, exit 0 and empty stderr, so the page's own claim is checked rather than asserted in prose. A second test pins the issue's call as refused and says why.
+
+### Changed
+
+- **`bevy_fairy/input`: a chord is three calls, and the guide says so with an example that is run as a test.** A modifier is its own `Press`/`Release` pair around the key it modifies:
+
+  ```jsonc
+  {"kind": "Keyboard", "key": "ControlLeft", "action": "Press"}
+  {"kind": "Keyboard", "key": "Digit7", "action": "Tap"}
+  {"kind": "Keyboard", "key": "ControlLeft", "action": "Release"}
+  ```
+
+  There is no `modifiers` field, and one sent with a `Tap` is refused by name, because a modifier accepted and dropped reads to a caller exactly like a chord that did not register. `docs/guide/input.md` prints the three calls under **Chords**, and `tests/plugin_input_reply.rs` reads that block out of the page and runs it, so the documented form is the tested form (`dark-incorporated/bevy_fairy#16`).
+- **`bevy_fairy/input`'s reply says what it queued, and never that anything was delivered.** It carries `queued` (the number of injections the call put in the queue — one per character for `text`) and a `message` naming the next `PreUpdate`, the ordering and the one-command-per-key-per-frame rule. At reply time no frame has run, so a delivery claim was indistinguishable from a broken injection; ten `success: true` replies and a host that never moved sent a review's driver to blame the host (`dark-incorporated/bevy_fairy#16`). A call that cannot deliver — an unknown key name, a keyboard call with neither `key` nor `text` — is still refused, and `tests/plugin_input_reply.rs` shows it queues nothing and presses nothing.
 
 ## 0.12.0 - 2026-10-31
 

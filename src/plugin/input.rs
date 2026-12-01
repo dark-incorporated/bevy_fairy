@@ -609,6 +609,11 @@ pub fn handle_input(
     // `MouseWheel` the absence genuinely is an error.
     let addressed = window.as_ref().map_or(Entity::PLACEHOLDER, |w| **w);
 
+    // How many injections this call put in the queue. Measured rather than assumed: `text` queues
+    // one message per character, and a reply that said "one" for `"site_67"` would be a claim about
+    // the queue that the queue itself contradicts.
+    let queued_before = pending.queue.len();
+
     match cmd.kind {
         InputKind::Keyboard => {
             // **One kind, two questions, and sending both is a refusal.** `key` names a key on the
@@ -771,12 +776,33 @@ pub fn handle_input(
         }
     }
 
+    // Counted from the queue, not assumed: `text` queues one message per character.
+    let queued = pending.queue.len() - queued_before;
+    // Every branch above either queues at least one injection or returns an error, so this cannot
+    // fire today. It is here so that a future branch that forgets to queue cannot answer
+    // `success: true` for a call that delivers nothing — the whole complaint in bevy_fairy#16.
+    if queued == 0 {
+        return Err(BrpError {
+            code: error_codes::INTERNAL_ERROR,
+            message: format!(
+                "nothing was queued for {params:?}: a call that delivers nothing must not answer \
+                 success"
+            ),
+            data: None,
+        });
+    }
     let mut reply = json!({
         "success": true,
-        // Deliberately not "Input injected": it has been accepted and validated, and lands on the next
-        // `PreUpdate`. Claiming it already reached the game is what made the old schedule bug so hard
-        // to see — the reply said the key had been delivered while the game never saw it.
-        "message": "Input queued; applied on the next frame's PreUpdate",
+        // Deliberately not "Input injected": at reply time no frame has run, so nothing has reached
+        // the game. Claiming delivery here is what made the old schedule bug so hard to see — the
+        // reply said the key had been delivered while the game never saw it — and it is what sent
+        // the reporter of bevy_fairy#16 back to the host after ten `success: true` replies.
+        "queued": queued,
+        "message": format!(
+            "Queued {queued} input command(s); they are applied in order in the next frame's \
+             PreUpdate, one command per key per frame, so a Tap is pressed on that frame and \
+             released on the frame after"
+        ),
     });
     if !notes.is_empty() {
         reply["note"] = json!(notes.join(". "));
